@@ -349,7 +349,9 @@ def test_danlink_is_off_by_default_and_never_public():
     assert c["networks"]["danlink"] == {"external": True, "name": "pubmedgemini-danlink"}
     # Only the proxy joins the shared network: never the app, the database or the gate.
     assert [n for n, s in c["services"].items() if "danlink" in s.get("networks", [])] == ["danlink"]
-    assert d["read_only"] is True
+    # inline configs cannot go into a read-only service (docker compose refuses it)
+    assert "read_only" not in d
+    assert d["security_opt"] == ["no-new-privileges:true"]
 
 
 def test_danlink_passes_only_dan_paths_and_blanks_identity_headers():

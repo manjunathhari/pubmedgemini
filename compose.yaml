@@ -128,11 +128,10 @@ services:
     image: nginx:1.30.8-alpine
     profiles: ["dan"]
     restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /var/cache/nginx
-      - /var/run
-      - /tmp
+    # Not read_only: Docker Compose writes an inline config (`content:`) into the container's
+    # own filesystem, which a read-only service refuses ("`file` is the sole supported option").
+    security_opt:
+      - no-new-privileges:true
     configs:
       - source: danlink_nginx
         target: /etc/nginx/conf.d/default.conf
