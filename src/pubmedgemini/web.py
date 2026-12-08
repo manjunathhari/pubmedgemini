@@ -455,45 +455,61 @@ def search_get():
     return RedirectResponse("/", status_code=303)
 
 
-def _start_question(request: Request, user: User, question: str):
+@dataclass(frozen=True)
+class Started:
+    """A question that passed every check and is on its way."""
+
+    run_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class Refused:
+    """A question that did not start: a fixed `kind`, the HTTP status, and what the Ask box
+    shows (`message`, the patient-details `found` list, a link to the active run)."""
+
+    kind: str
+    status: int
+    message: str | None = None
+    found: list | None = None
+    link: str | None = None
+
+
+def start_question(state: Any, user: User, key: SecretStr | None,
+                   question: str) -> Started | Refused:
     """Incisive's order (`ask.rs` `run_ask`): the input limits, then the patient-details
-    check (inside `create_run`, on the question exactly as received), then the run. The
-    question is only in the POST body and, when the page is shown again, in that response's
-    question box: never in a URL, a redirect, a log line, or storage unless it passed."""
-    state = request.app.state
+    check (inside `create_run`, on the question exactly as received), then the run. Shared by
+    the Ask page and Dan's link (`danlink.py`), so both pass the same checks. The question is
+    never in a log line, or in storage unless it passed."""
     settings = state.settings
-    key = user_key(request, user)
     if key is None:
         log.info("ask kind=refused reason=no_key")
-        return _home(request, user, 403)
+        return Refused("no_key", 403)
     if not question.strip():
         log.info("ask kind=rejected reason=empty")
-        return _home(request, user, 400, ask_message=EMPTY_QUESTION)
+        return Refused("empty", 400, EMPTY_QUESTION)
     # Counted as Incisive counts it (characters as typed), with a form's CR LF line break as
     # the one character a textarea's maxlength counts.
     if len(stored_question(question)) > MAX_QUESTION_CHARS:
         log.info("ask kind=rejected reason=too_long")
-        return _home(request, user, 400, question=question, ask_message=TOO_LONG)
+        return Refused("too_long", 400, TOO_LONG)
     if runs_left(state.pool, settings.gemini_model, settings.gemini_rpd, user.id) < 1:
         log.info("ask kind=refused reason=daily_limit")
-        return _home(request, user, 429, question=question,
-                     ask_message=DAILY_LIMIT.format(reset=reset_time_ist(state.pool)))
+        return Refused("daily_limit", 429,
+                       DAILY_LIMIT.format(reset=reset_time_ist(state.pool)))
     try:
         run_id = create_run(state.pool, user.id, question, settings.gemini_model,
                             max_active=settings.max_active_runs)
     except QuestionBlocked as exc:  # logged by create_run: categories and counts only
         found = [(label, n) for label, (_, n) in zip(exc.outcome.labels, exc.outcome.categories,
                                                        strict=True)]
-        return _home(request, user, 400, question=question, ask_message=exc.outcome.message,
-                     ask_found=found)
+        return Refused("blocked", 400, exc.outcome.message, found=found)
     except AppBusy:
         log.info("ask kind=refused reason=busy")
-        return _home(request, user, 503, question=question, ask_message=BUSY)
+        return Refused("busy", 503, BUSY)
     except ActiveRunExists as exc:
         log.info("ask kind=refused reason=active")
         link = f"/runs/{exc.run_id}" if exc.own and exc.run_id is not None else None
-        return _home(request, user, 409, question=question, ask_message=ACTIVE_RUN,
-                     ask_link=link)
+        return Refused("active", 409, ACTIVE_RUN, link=link)
     log.info("ask kind=started run_id=%s", run_id)
     state.run_keys.put(run_id, user.id, key)  # in memory, for the run's thread alone
     try:
@@ -502,7 +518,22 @@ def _start_question(request: Request, user: User, question: str):
         state.run_keys.drop(run_id)
         log.error("ask kind=start_failed error=%s", type(exc).__name__)
         finish_run(state.pool, run_id, "failed", "internal", None, None)
-    return RedirectResponse(f"/runs/{run_id}", status_code=303)
+    return Started(run_id)
+
+
+def _start_question(request: Request, user: User, question: str):
+    """The Ask page's side of `start_question`: the question is only in the POST body and,
+    when the page is shown again, in that response's question box: never in a URL or a
+    redirect."""
+    out = start_question(request.app.state, user, user_key(request, user), question)
+    if isinstance(out, Started):
+        return RedirectResponse(f"/runs/{out.run_id}", status_code=303)
+    if out.kind == "no_key":
+        return _home(request, user, out.status)
+    if out.kind == "empty":
+        return _home(request, user, out.status, ask_message=out.message)
+    return _home(request, user, out.status, question=question, ask_message=out.message,
+                 ask_found=out.found, ask_link=out.link)
 
 
 @router.post(

@@ -149,9 +149,9 @@ REQUIRED = [
 # F7: no Gemini key on the server any more (each doctor's own key, owner decision O1); the
 # app-wide cap on questions running at once (blank means 2).
 GEMINI_OPTIONAL = ["GEMINI_MODEL", "GEMINI_RPM", "GEMINI_TPM", "GEMINI_RPD"]
-OPTIONAL = ["NCBI_API_KEY", "NCBI_EMAIL", *GEMINI_OPTIONAL, "MAX_ACTIVE_RUNS"]
+OPTIONAL = ["NCBI_API_KEY", "NCBI_EMAIL", *GEMINI_OPTIONAL, "MAX_ACTIVE_RUNS", "DAN_LINK_TOKEN"]
 APP_ENV_KEYS = {"APP_ENV", "DATABASE_URL", "OWNER_EMAIL", "KEY_COOKIE_SECRET", "NCBI_API_KEY",
-                "NCBI_EMAIL", *GEMINI_OPTIONAL, "MAX_ACTIVE_RUNS"}
+                "NCBI_EMAIL", *GEMINI_OPTIONAL, "MAX_ACTIVE_RUNS", "DAN_LINK_TOKEN"}
 # Dummy values only: example names, a loopback range.
 DUMMY = {name: "dummy" for name in REQUIRED} | {
     "APP_IMAGE": "ghcr.io/example/pubmedgemini:dummy",
@@ -336,3 +336,27 @@ def test_the_servers_env_before_the_f7_step_stops_the_deploy_and_names_the_secre
                          "--format", "json")
     assert ok.returncode == 0, ok.stderr
     assert "dummy-gemini-key" not in ok.stdout
+
+
+# ---------- Dan's link (danlink.py) ----------
+
+def test_danlink_is_off_by_default_and_never_public():
+    c = yaml.safe_load(Path("compose.yaml").read_text())
+    d = c["services"]["danlink"]
+    assert d["profiles"] == ["dan"]  # starts only with COMPOSE_PROFILES=dan
+    assert "ports" not in d and "traefik.enable=false" in d["labels"]
+    assert d["networks"] == ["internal", "danlink"]
+    assert c["networks"]["danlink"] == {"external": True, "name": "pubmedgemini-danlink"}
+    # Only the proxy joins the shared network: never the app, the database or the gate.
+    assert [n for n, s in c["services"].items() if "danlink" in s.get("networks", [])] == ["danlink"]
+    assert d["read_only"] is True
+
+
+def test_danlink_passes_only_dan_paths_and_blanks_identity_headers():
+    conf = yaml.safe_load(Path("compose.yaml").read_text())["configs"]["danlink_nginx"]["content"]
+    assert re.findall(r"location\s+(\S+)", conf) == ["/dan/", "/"]
+    assert conf.count("proxy_pass") == 1
+    assert "return 404;" in conf.split("location / {")[1]
+    for header in ("X-Forwarded-Email", "X-Forwarded-User", "X-Forwarded-Preferred-Username",
+                   "X-Forwarded-Groups", "X-Forwarded-Access-Token", "X-Dev-User-Email"):
+        assert f'proxy_set_header {header} "";' in conf

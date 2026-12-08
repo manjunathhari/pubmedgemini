@@ -2,6 +2,20 @@
 
 Live: F0, F1, F2, the look, Library and Activity (merged and deployed on 10 and 11 Nov 2026), F3a (the writer) and F3b (the answer page). F3c (the Introduction and the early summary) is live too (merged 12 Nov). Entries start with the first merge to `main` that changes the running app.
 
+## Dan's link (not merged)
+
+- A small JSON API, `/dan/v1/...`, for the owner's assistant Dan. Dan can ask a question, follow
+  the run, and fetch the answer as text or PDF. It is off unless `DAN_LINK_TOKEN` is set and the
+  `dan` compose profile is on (infra/README.md, "Dan's link").
+- Questions from Dan go through the same checks as the Ask page: the input limits, the daily
+  limit, the patient-details check, and one active run at a time. To share them, the checks
+  moved out of the Ask route into `web.start_question`. The Ask page behaves exactly as before.
+- Runs are the owner's and show in the owner's Library. Dan's Gemini key is sent with each
+  question and, like the cookie key, never stored.
+- New compose service `danlink` (nginx, `dan` profile only). It is on the internal network and
+  on `pubmedgemini-danlink`, a network shared with Dan. It passes on `/dan/` paths only and
+  blanks the gate's identity headers.
+
 ## F7b: sign-in open to every Google account
 
 - The gate no longer reads an approved list: any Google account whose address Google has verified may sign in. On a first visit the app makes the doctor's row (role `user`). Everything else is as in F7a: each doctor uses their own key.
