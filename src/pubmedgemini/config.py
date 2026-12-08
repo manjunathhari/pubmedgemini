@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     key_cookie_secret: SecretStr | None = None
     # F7 (owner decision O2, 18 Nov 2026): questions running at once for the whole app.
     max_active_runs: int = 2
+    # Dan's link (danlink.py): the token the owner's assistant sends. Unset or blank: the link
+    # is off and every /dan/ path is a 404. At least 32 characters.
+    dan_link_token: SecretStr | None = None
 
     @field_validator("ncbi_api_key", "ncbi_email", mode="before")
     @classmethod
@@ -67,6 +70,20 @@ class Settings(BaseSettings):
         """Compose passes an empty value when the name is unset in .env."""
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("dan_link_token", mode="before")
+    @classmethod
+    def _blank_token_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("dan_link_token")
+    @classmethod
+    def _token_long_enough(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().strip()) < 32:
+            raise ValueError("shorter than 32 characters")
         return value
 
     @field_validator("key_cookie_secret", mode="before")

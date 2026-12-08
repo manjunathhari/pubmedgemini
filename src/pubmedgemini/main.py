@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import SecretStr
 
-from pubmedgemini import web
+from pubmedgemini import danlink, web
 from pubmedgemini.config import Settings, load_settings
 from pubmedgemini.db import is_healthy, open_pool
 from pubmedgemini.gemini.caller import ModelCaller
@@ -260,6 +260,7 @@ def create_app(
     app.state.check_key = check_key
     app.state.run_question = run_question
     web.register(app)
+    danlink.register(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 

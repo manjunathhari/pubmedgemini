@@ -515,6 +515,32 @@ secrets), then restart the app with `docker compose up -d app` and check
 - `GEMINI_RPM`, `GEMINI_TPM`, `GEMINI_RPD`: each doctor's free limits a
   minute and a day (defaults 10, 250000 and 500).
 
+## Dan's link (optional)
+
+Lets Dan, your assistant on this same VPS (the `jarvis-brain` container), ask PubMed Ai
+questions for you and fetch the answers and PDFs. The code is `src/pubmedgemini/danlink.py`.
+
+- Dan reaches a small proxy, `danlink`, on a Docker network called `pubmedgemini-danlink`. The
+  proxy passes on `/dan/...` paths only, and blanks the sign-in headers. Dan never joins the
+  app's internal network, so it cannot reach the database or any other page. Nothing is
+  published to the internet.
+- Every request needs the token. Every question Dan asks is yours: it shows in your Library,
+  counts toward your daily limit, and goes through the same patient-details check.
+- Dan sends your free Gemini key with each question. As with your browser's key, the app holds
+  it in memory for that run only and never stores it.
+
+To turn it on, add two lines to `/opt/pubmedgemini/.env` and deploy again:
+
+```
+COMPOSE_PROFILES=dan
+DAN_LINK_TOKEN=<at least 32 random characters, e.g. from: openssl rand -hex 32>
+```
+
+Put the same token in Dan's settings (`JARVIS_EVIDENCE_TOKEN`). Dan's compose makes the
+`pubmedgemini-danlink` network, so deploy Dan (with that network) before turning this on. With
+the profile off, pubmedgemini does not need the network at all. To turn it off, remove both
+lines and deploy again.
+
 ## Rollback (go back to the previous version)
 
 Rollback changes the app code only. It does not undo database changes.
